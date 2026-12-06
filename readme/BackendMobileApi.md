@@ -33,13 +33,15 @@ Accepts `identifier`, `email`, or `username` (priority: identifier > email > use
 
 ```json
 // Request
-{ "email": "...", "password": "min8chars", "username": "optional" }
+{ "email": "...", "password": "min8chars", "username": "optional", "g-recaptcha-response": "v2 token" }
 
 // Response 200
 { "token": "1|abcdef...", "user": { ... } }
 ```
 
 Username auto-generated if omitted (`adjective-noun-number`). Token name `mobile`.
+
+`g-recaptcha-response` is required when `auth.signup.captcha` is on (default in production). Field rules run first, then the token is checked with Google and its `hostname` must be in `SIGNUP_CAPTCHA_HOSTNAMES`. Failures: **422** `errors["g-recaptcha-response"]` (missing/invalid/expired/wrong host), **503** `errors.general` (Google unreachable or captcha not configured).
 
 ### Validate Token — `POST /api/validate-token`
 

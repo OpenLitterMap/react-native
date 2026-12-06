@@ -116,10 +116,14 @@ export const checkValidToken = createAsyncThunk(
 
 export const createAccount = createAsyncThunk(
     'auth/createAccount',
-    async ({email, password}, {rejectWithValue, dispatch}) => {
+    async ({email, password, captchaToken}, {rejectWithValue, dispatch}) => {
         try {
             const response = await api.post('/api/auth/register', {
-                data: {email, password}
+                data: {
+                    email,
+                    password,
+                    'g-recaptcha-response': captchaToken
+                }
             });
 
             if (response.data?.token) {
@@ -165,7 +169,23 @@ export const createAccount = createAsyncThunk(
                     );
                 }
 
-                const errorData = error.response.data.errors;
+                const errorData = error.response.data?.errors;
+
+                // Captcha rejected (expired / reused / failed). The backend's
+                // message tells the user to sign up on the web, which is wrong
+                // for an app that can produce a token: just ask them to retry.
+                if (errorData?.['g-recaptcha-response']) {
+                    return rejectWithValue(
+                        'Verification failed. Please try again.'
+                    );
+                }
+
+                // Google unreachable / captcha not configured on the server.
+                if (error.response.status === 503) {
+                    return rejectWithValue(
+                        'We could not verify you right now. Please try again in a moment.'
+                    );
+                }
 
                 if (errorData) {
                     if (errorData.email) {

@@ -195,6 +195,7 @@ i18next with `react-i18next`. Translation keys are **full British English string
 - `react-native-permissions` — camera + location, plus **Android media permissions** for gallery import (`READ_MEDIA_IMAGES`/`ACCESS_MEDIA_LOCATION`, scaled by API level — `utils/permissions/photoPermission.js`). iOS gallery import stays permission-free (PHPicker)
 - `@sentry/react-native` — error tracking (production only)
 - `@lodev09/react-native-exify` — reads GPS EXIF from picked photos (RNIP doesn't return location)
+- `react-native-webview` — hosts the signup reCAPTCHA v2 checkbox (`RecaptchaModal`, origin `https://openlittermap.com` so the backend hostname check passes)
 - `dayjs` — date formatting
 - `lottie-react-native` — onboarding animations
 
