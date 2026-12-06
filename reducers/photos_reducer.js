@@ -26,10 +26,10 @@ const CUSTOM_TAG_REGEX = /^[\w\s:-]+$/;
  * Otherwise returns imagesArray[imageIndex] (normal tagging flow).
  */
 const getTargetImage = (state, imageIndex) => {
-    if (state.editingPhotos.length > 0) {
+    if ((state.editingPhotos?.length ?? 0) > 0) {
         return state.editingPhotos[imageIndex];
     }
-    return state.imagesArray[imageIndex];
+    return state.imagesArray?.[imageIndex];
 };
 
 const initialState = {
