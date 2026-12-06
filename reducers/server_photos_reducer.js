@@ -1,14 +1,25 @@
+import {Alert} from 'react-native';
 import {createSlice, createAsyncThunk} from '@reduxjs/toolkit';
 import api from '../utils/apiClient';
 import {classifyError} from '../utils/classifyError';
 import {logout} from './auth_reducer';
-import {loadPhotoForEditing} from './photos_reducer';
+import {loadPhotoForEditing, selectEditingSessionId} from './photos_reducer';
 
 const initialState = {
     // Server-side untagged photo count (null = not fetched yet)
     untaggedCount: null,
     // Preview photos for the untagged section (up to 10)
-    untaggedPreviews: []
+    untaggedPreviews: [],
+    // Background tag saves that have not succeeded yet, keyed by photo id:
+    //   {tags, version, sending, failed}
+    // `tags` is always the LATEST edit for that photo. An entry stays here
+    // until its save succeeds or the user discards it, so a failed edit is
+    // never lost just because its alert went away.
+    tagSaves: {},
+    // True while the "failed to update tags" alert is on screen, so several
+    // failures share one alert instead of replacing each other (Android
+    // dismisses the current alert when a new one is shown).
+    tagSaveAlertVisible: false
 };
 
 /**
@@ -84,9 +95,16 @@ export const fetchNextUntaggedPhoto = createAsyncThunk(
  */
 export const fetchAndLoadUntagged = createAsyncThunk(
     'serverPhotos/fetchAndLoadUntagged',
-    async ({perPage = 5} = {}, {dispatch}) => {
+    async ({perPage = 5} = {}, {dispatch, getState}) => {
+        // The editing queue is shared. If the session that asked for these
+        // photos has ended by the time they arrive (queue finished, user now
+        // tagging something else), loading them would hijack that screen.
+        const sessionId = selectEditingSessionId(getState());
         const result = await dispatch(fetchNextUntaggedPhoto({perPage}));
-        if (result.meta?.requestStatus === 'fulfilled') {
+        if (
+            result.meta?.requestStatus === 'fulfilled' &&
+            selectEditingSessionId(getState()) === sessionId
+        ) {
             dispatch(loadPhotoForEditing({photos: result.payload}));
         }
         return result;
@@ -104,6 +122,7 @@ export const fetchAllUntaggedPhotos = createAsyncThunk(
     async (_, {getState, dispatch, rejectWithValue}) => {
         try {
             const token = getState().auth.token;
+            const sessionId = selectEditingSessionId(getState());
 
             // Fetch first page to get pagination info
             const firstPage = await api.get('/api/v3/user/photos', {
@@ -138,8 +157,11 @@ export const fetchAllUntaggedPhotos = createAsyncThunk(
                 }
             }
 
-            // Load all into the editing queue
-            dispatch(loadPhotoForEditing({photos: allPhotos}));
+            // Load all into the editing queue — unless that session has ended
+            // while the pages were loading (see fetchAndLoadUntagged).
+            if (selectEditingSessionId(getState()) === sessionId) {
+                dispatch(loadPhotoForEditing({photos: allPhotos}));
+            }
             return {total: allPhotos.length};
         } catch (error) {
             return rejectWithValue(
@@ -174,9 +196,177 @@ export const editTagsOnPhoto = createAsyncThunk(
     }
 );
 
+/**
+ * Save edited tags without making the user wait. The tagger advances as soon
+ * as this is dispatched; the request outlives the screen that started it.
+ *
+ * PUT /api/v3/tags replaces a photo's whole tag set, so order matters:
+ *  - One request per photo at a time. A newer edit made while one is in
+ *    flight waits, then goes out with the latest tags (older ones are never
+ *    sent after newer ones). Different photos save concurrently.
+ *  - A failed edit stays in `tagSaves` until it succeeds or is discarded.
+ *    Retry always sends the latest tags for that photo, so it can never
+ *    resurrect an edit that a later save replaced.
+ *
+ * `t` is the caller's translate function.
+ */
+export const saveTagsInBackground = ({photoId, tags, t}) => dispatch => {
+    dispatch(tagSaveQueued({photoId, tags}));
+    return dispatch(sendQueuedTagSave({photoId, t}));
+};
+
+const sendQueuedTagSave = ({photoId, t}) => async (dispatch, getState) => {
+    const queued = () => getState().serverPhotos.tagSaves?.[photoId];
+
+    // Already sending for this photo: that loop picks up the newer tags.
+    if (!queued() || queued().sending) {
+        return;
+    }
+
+    let failed = false;
+    for (;;) {
+        const {tags, version} = queued();
+        dispatch(tagSaveSending({photoId}));
+        const result = await dispatch(editTagsOnPhoto({photoId, tags}));
+
+        const latest = queued();
+        if (!latest) {
+            // Discarded, or the slice was reset by logout.
+            return;
+        }
+        if (latest.version !== version) {
+            // A newer edit arrived meanwhile; this result is superseded.
+            continue;
+        }
+        if (result.meta?.requestStatus === 'fulfilled') {
+            dispatch(tagSaveSucceeded({photoId}));
+            break;
+        }
+        if (result.payload?.errorType === 'unauthorized') {
+            // The global 401 handler logs out, which resets this slice.
+            dispatch(tagSaveStopped({photoId}));
+            return;
+        }
+        dispatch(tagSaveFailed({photoId}));
+        failed = true;
+        break;
+    }
+
+    if (failed) {
+        dispatch(showFailedTagSavesAlert({t}));
+        return;
+    }
+
+    // Resync from the server once nothing is in flight — the optimistic
+    // decrement only covers photos known to be untagged.
+    const anySending = Object.values(getState().serverPhotos.tagSaves).some(
+        save => save.sending
+    );
+    if (!anySending) {
+        dispatch(fetchUntaggedCount());
+    }
+};
+
+const failedPhotoIds = state =>
+    Object.entries(state.serverPhotos.tagSaves ?? {})
+        .filter(([, save]) => save.failed)
+        .map(([photoId]) => Number(photoId));
+
+/**
+ * One alert for all failed saves. Its buttons act on whatever has failed at
+ * the moment they are pressed, and it cannot be dismissed any other way — so
+ * an edit is only ever lost by an explicit Discard.
+ */
+const showFailedTagSavesAlert = ({t}) => (dispatch, getState) => {
+    const state = getState();
+    if (state.serverPhotos.tagSaveAlertVisible || failedPhotoIds(state).length === 0) {
+        return;
+    }
+    dispatch(tagSaveAlertShown());
+    Alert.alert(
+        t('Error!'),
+        t('Failed to update tags. Please try again.'),
+        [
+            {
+                text: t('Discard'),
+                style: 'destructive',
+                onPress: () => {
+                    dispatch(tagSaveAlertClosed());
+                    dispatch(failedTagSavesDiscarded());
+                }
+            },
+            {
+                text: t('Retry'),
+                onPress: () => {
+                    dispatch(tagSaveAlertClosed());
+                    failedPhotoIds(getState()).forEach(photoId => {
+                        dispatch(tagSaveRetried({photoId}));
+                        dispatch(sendQueuedTagSave({photoId, t}));
+                    });
+                }
+            }
+        ],
+        {cancelable: false}
+    );
+};
+
 const serverPhotosSlice = createSlice({
     name: 'serverPhotos',
     initialState,
+    reducers: {
+        tagSaveQueued(state, action) {
+            const {photoId, tags} = action.payload;
+            const previous = state.tagSaves[photoId];
+            state.tagSaves[photoId] = {
+                tags,
+                version: (previous?.version ?? 0) + 1,
+                sending: previous?.sending ?? false,
+                failed: false
+            };
+        },
+        tagSaveSending(state, action) {
+            const save = state.tagSaves[action.payload.photoId];
+            if (save) {
+                save.sending = true;
+                save.failed = false;
+            }
+        },
+        tagSaveSucceeded(state, action) {
+            delete state.tagSaves[action.payload.photoId];
+        },
+        tagSaveFailed(state, action) {
+            const save = state.tagSaves[action.payload.photoId];
+            if (save) {
+                save.sending = false;
+                save.failed = true;
+            }
+        },
+        tagSaveStopped(state, action) {
+            const save = state.tagSaves[action.payload.photoId];
+            if (save) {
+                save.sending = false;
+            }
+        },
+        tagSaveRetried(state, action) {
+            const save = state.tagSaves[action.payload.photoId];
+            if (save) {
+                save.failed = false;
+            }
+        },
+        failedTagSavesDiscarded(state) {
+            for (const photoId of Object.keys(state.tagSaves)) {
+                if (state.tagSaves[photoId].failed) {
+                    delete state.tagSaves[photoId];
+                }
+            }
+        },
+        tagSaveAlertShown(state) {
+            state.tagSaveAlertVisible = true;
+        },
+        tagSaveAlertClosed(state) {
+            state.tagSaveAlertVisible = false;
+        }
+    },
     extraReducers: builder => {
         builder
             .addCase(fetchUntaggedCount.fulfilled, (state, action) => {
@@ -184,11 +374,14 @@ const serverPhotosSlice = createSlice({
                 state.untaggedPreviews = action.payload.previews;
             })
             .addCase(editTagsOnPhoto.fulfilled, (state, action) => {
-                // Decrement untagged count and remove from previews (optimistic)
-                if (state.untaggedCount > 0) {
+                // Optimistically drop the count only for a photo known to be
+                // untagged. Editing an already-tagged photo (My Uploads) must
+                // not change it; the save thunk resyncs from the server after.
+                const taggedId = action.payload.photoId;
+                const wasUntagged = state.untaggedPreviews.some(p => p.id === taggedId);
+                if (wasUntagged && state.untaggedCount > 0) {
                     state.untaggedCount--;
                 }
-                const taggedId = action.payload.photoId;
                 state.untaggedPreviews = state.untaggedPreviews.filter(
                     p => p.id !== taggedId
                 );
@@ -209,5 +402,17 @@ const serverPhotosSlice = createSlice({
             );
     }
 });
+
+const {
+    tagSaveQueued,
+    tagSaveSending,
+    tagSaveSucceeded,
+    tagSaveFailed,
+    tagSaveStopped,
+    tagSaveRetried,
+    failedTagSavesDiscarded,
+    tagSaveAlertShown,
+    tagSaveAlertClosed
+} = serverPhotosSlice.actions;
 
 export default serverPhotosSlice.reducer;

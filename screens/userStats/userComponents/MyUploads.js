@@ -13,7 +13,7 @@ import { Body, Colors, Header } from '../../components';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useDispatch, useSelector } from 'react-redux';
 import { clearUploads, deleteUploadPhoto, fetchUploads } from '../../../reducers/uploads_reducer';
-import { loadPhotoForEditing } from '../../../reducers/photos_reducer';
+import { startEditingSession } from '../../../reducers/photos_reducer';
 import ActionButton from '../../home/homeComponents/ActionButton';
 import { useTranslation } from 'react-i18next';
 import { WEB_URL } from '../../../utils/config';
@@ -162,7 +162,9 @@ const MyUploads = ({ navigation }) => {
     }, [generateLink, t]);
 
     const handleEditTags = useCallback(item => {
-        dispatch(loadPhotoForEditing({ photo: item }));
+        // Fresh session: a previous edit left with system Back can still be in
+        // the queue, and appending would reopen that photo instead of this one.
+        dispatch(startEditingSession({ photo: item }));
         navigation.navigate('ADD_TAGS');
     }, [dispatch, navigation]);
 

@@ -1,6 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-    ActivityIndicator,
     Keyboard,
     KeyboardAvoidingView,
     Platform,
@@ -76,7 +75,6 @@ const AddTagScreen = ({navigation}) => {
 
     // --- UI state ---
     const [showBrowser, setShowBrowser] = useState(false);
-    const [isSaving, setIsSaving] = useState(false);
     const [showDeferredPanels, setShowDeferredPanels] = useState(false);
 
     // --- Tags catalogue ---
@@ -422,7 +420,7 @@ const AddTagScreen = ({navigation}) => {
             handleCreatePendingCustomTag();
             return;
         }
-        queueHandleDone(getDraft, setIsSaving);
+        queueHandleDone(getDraft);
     }, [pendingCustomTag, handleCreatePendingCustomTag, queueHandleDone, getDraft]);
 
     const handleBrowsePress = useCallback(() => {
@@ -495,8 +493,7 @@ const AddTagScreen = ({navigation}) => {
                     {isEditMode && (
                         <RNPressable
                             onPress={deleteCurrent}
-                            disabled={isSaving}
-                            style={[styles.deletePhotoButton, isSaving && {opacity: 0.3}]}
+                            style={styles.deletePhotoButton}
                             hitSlop={12}>
                             <Icon name="trash-outline" size={20} color="#ff6b6b" />
                         </RNPressable>
@@ -581,38 +578,30 @@ const AddTagScreen = ({navigation}) => {
                 <View>
                     <View style={styles.bottomControls}>
                         <RNPressable
-                            disabled={isSaving}
                             style={[
                                 styles.doneButton,
-                                isEditMode && styles.updateButton,
-                                isSaving && styles.doneButtonDisabled
+                                isEditMode && styles.updateButton
                             ]}
                             onPress={handleDone}>
-                            {isSaving ? (
-                                <ActivityIndicator size="small" color={Colors.white} />
-                            ) : (
-                                <>
-                                    <Icon
-                                        name={
-                                            pendingCustomTag ? 'pricetag-outline'
-                                                : isEditMode ? 'cloud-upload-outline'
-                                                    : allTagged ? 'checkmark' : 'arrow-forward'
-                                        }
-                                        size={18}
-                                        color={Colors.white}
-                                    />
-                                    <Body
-                                        color="white"
-                                        family="semiBold"
-                                        style={styles.doneText}
-                                        dictionary={
-                                            pendingCustomTag ? 'Create Tag'
-                                                : isEditMode ? 'Update Tags'
-                                                    : allTagged ? 'Done' : 'Next'
-                                        }
-                                    />
-                                </>
-                            )}
+                            <Icon
+                                name={
+                                    pendingCustomTag ? 'pricetag-outline'
+                                        : isEditMode ? 'cloud-upload-outline'
+                                            : allTagged ? 'checkmark' : 'arrow-forward'
+                                }
+                                size={18}
+                                color={Colors.white}
+                            />
+                            <Body
+                                color="white"
+                                family="semiBold"
+                                style={styles.doneText}
+                                dictionary={
+                                    pendingCustomTag ? 'Create Tag'
+                                        : isEditMode ? 'Update Tags'
+                                            : allTagged ? 'Done' : 'Next'
+                                }
+                            />
                         </RNPressable>
                     </View>
                 </View>
@@ -719,9 +708,6 @@ const styles = StyleSheet.create({
     },
     doneButtonPressed: {
         backgroundColor: '#229954'
-    },
-    doneButtonDisabled: {
-        opacity: 0.6
     },
     updateButton: {
         backgroundColor: '#2563eb'

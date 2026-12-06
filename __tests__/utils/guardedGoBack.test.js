@@ -1,7 +1,8 @@
 import {createGuardedGoBack} from '../../utils/guardedGoBack';
 
-const makeNavigation = (canGoBack = true) => ({
+const makeNavigation = (canGoBack = true, isFocused = true) => ({
     canGoBack: jest.fn(() => canGoBack),
+    isFocused: jest.fn(() => isFocused),
     goBack: jest.fn()
 });
 
@@ -28,6 +29,15 @@ describe('createGuardedGoBack', () => {
 
     it('does not pop when there is nothing to go back to', () => {
         const navigation = makeNavigation(false);
+        createGuardedGoBack(navigation)();
+        jest.advanceTimersByTime(50);
+        expect(navigation.goBack).not.toHaveBeenCalled();
+    });
+
+    it('does not pop when the user has already left the screen', () => {
+        // e.g. system Back during a pending save: when the save resolves, the
+        // screen underneath is focused and must not be popped.
+        const navigation = makeNavigation(true, false);
         createGuardedGoBack(navigation)();
         jest.advanceTimersByTime(50);
         expect(navigation.goBack).not.toHaveBeenCalled();

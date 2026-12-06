@@ -1,7 +1,7 @@
 #!/bin/sh
 # Upload prebuilt React + Hermes RELEASE framework symbols to Sentry.
 #
-# Why: RN 0.84.1 ships React/Hermes as prebuilt frameworks. The copies embedded
+# Why: RN ships React/Hermes as prebuilt frameworks. The copies embedded
 # in the .app are stripped during archive (matching Debug ID, no symbols), so
 # native React/Hermes frames are <unknown>. The release *artifact* tarballs hold
 # the unstripped, symtab-bearing binaries with the SAME Debug IDs, so uploading
@@ -26,8 +26,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CLI="$ROOT/node_modules/@sentry/cli/bin/sentry-cli"
 export SENTRY_PROPERTIES="$ROOT/ios/sentry.properties"
 
-REACT_TGZ=$(ls "$ROOT"/ios/Pods/ReactNativeCore-artifacts/reactnative-core-*-release.tar.gz 2>/dev/null | head -1)
-HERMES_TGZ=$(ls "$ROOT"/ios/Pods/hermes-engine-artifacts/hermes-ios-*-release.tar.gz 2>/dev/null | head -1)
+# Pick the archives for the versions Podfile.lock pins. CocoaPods never removes
+# older downloads, so after an RN upgrade several generations sit side by side
+# and "first match" would upload the previous release's symbols.
+lock_version() {
+  sed -n "s/^  - $1 (\\([^)]*\\)).*/\\1/p" "$ROOT/ios/Podfile.lock" | head -1
+}
+REACT_VERSION=$(lock_version "React-Core-prebuilt")
+HERMES_VERSION=$(lock_version "hermes-engine")
+REACT_TGZ="$ROOT/ios/Pods/ReactNativeCore-artifacts/reactnative-core-${REACT_VERSION}-release.tar.gz"
+HERMES_TGZ="$ROOT/ios/Pods/hermes-engine-artifacts/hermes-ios-${HERMES_VERSION}-release.tar.gz"
+echo "[sentry] framework symbols: React ${REACT_VERSION:-unknown}, Hermes ${HERMES_VERSION:-unknown}"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
