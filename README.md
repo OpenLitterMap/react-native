@@ -4,7 +4,7 @@ OpenLitterMap is a React Native app (iOS & Android) for **crowdsourced litter
 mapping**. Users photograph litter, tag it by category / material / brand, and
 upload the geotagged data to the OpenLitterMap backend.
 
-- **App version:** see [`package.json`](package.json) · **React Native:** 0.84.1 (New Architecture, Hermes)
+- **App version:** see [`package.json`](package.json) · **React Native:** 0.88.1 (New Architecture, Hermes)
 - **Branch:** `openlittermap/v7` (main: `main5`)
 
 ## Quick Start
@@ -18,7 +18,7 @@ npm run android                               # run on Android
 npm run lint                                  # ESLint
 ```
 
-Runtime: **Node ≥ 22.11** (RN 0.84 requirement), npm ≥ 10.
+Runtime: **Node ^22.13 or ^24.3** (RN 0.88 requirement), npm ≥ 10.
 
 ## Core Flow
 

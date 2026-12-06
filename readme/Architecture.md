@@ -5,7 +5,7 @@
 ## Current State
 
 **App:** OpenLitterMap React Native v7.9.0
-**Stack:** RN 0.84.1 (Fabric/New Architecture), React 19, Redux Toolkit, RNGH 2.30, Reanimated 4.3-rc
+**Stack:** RN 0.88.1 (Fabric/New Architecture), React 19.3, Redux Toolkit, RNGH 2.33, Reanimated 4.8
 
 ### What Works Well
 
