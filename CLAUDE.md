@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 OpenLitterMap is a React Native mobile app (iOS & Android) for crowdsourced litter mapping. Users photograph litter, tag it by category, and upload geotagged data to the OpenLitterMap Laravel backend API.
 
-**App Version:** 7.11.3 | **React Native:** 0.84.1 | **Branch:** `openlittermap/v7` (main: `main5`)
+**App Version:** 7.12.0 | **React Native:** 0.88.1 | **Branch:** `openlittermap/v7` (main: `main5`)
 
 ## Quick Start
 
@@ -20,7 +20,7 @@ npm run lint                             # ESLint
 npm test                                 # Jest (no tests exist yet)
 ```
 
-Runtime: **Node v22.22.1**, **npm 10.9.4** (prefer npm over yarn) — RN 0.84 requires Node ≥ 22.11
+Runtime: **Node v24.22.1**, **npm 12.2.1** (prefer npm over yarn) — RN 0.88 requires Node ^22.13 or ^24.3
 
 ## Core User Flow
 
@@ -195,6 +195,7 @@ i18next with `react-i18next`. Translation keys are **full British English string
 - `react-native-permissions` — camera + location, plus **Android media permissions** for gallery import (`READ_MEDIA_IMAGES`/`ACCESS_MEDIA_LOCATION`, scaled by API level — `utils/permissions/photoPermission.js`). iOS gallery import stays permission-free (PHPicker)
 - `@sentry/react-native` — error tracking (production only)
 - `@lodev09/react-native-exify` — reads GPS EXIF from picked photos (RNIP doesn't return location)
+- `react-native-webview` — hosts the signup reCAPTCHA v2 checkbox (`RecaptchaModal`, origin `https://openlittermap.com` so the backend hostname check passes)
 - `dayjs` — date formatting
 - `lottie-react-native` — onboarding animations
 
@@ -242,7 +243,7 @@ tracking itself is already on by default in `@sentry/react-native`.
   archive `dSYMs/` folder contains only `openlittermap.app.dSYM`, uploaded by the
   build phase above.
 - **React & Hermes frames**: these are **prebuilt vendored frameworks** in RN
-  0.84.1 (`React-Core-prebuilt`, `hermes-engine`) — **not** a `DEBUG_INFORMATION_FORMAT`
+  0.88.1 (`React-Core-prebuilt`, `hermes-engine`) — **not** a `DEBUG_INFORMATION_FORMAT`
   (dwarf) setting; the dwarf hypothesis was checked and refuted (Pods Release is
   `dwarf-with-dsym`). No dSYM *file* is produced, but the prebuilt **release
   artifact tarballs** (`ios/Pods/{ReactNativeCore,hermes-engine}-artifacts/*-release.tar.gz`)

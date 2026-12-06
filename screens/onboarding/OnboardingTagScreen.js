@@ -652,7 +652,7 @@ const styles = StyleSheet.create({
         backgroundColor: Colors.accentLight
     },
     uploadOverlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         backgroundColor: 'rgba(0,0,0,0.6)',
         justifyContent: 'center',
         alignItems: 'center',

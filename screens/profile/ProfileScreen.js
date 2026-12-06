@@ -9,6 +9,7 @@ import {
     View
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Sentry from '@sentry/react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useDispatch, useSelector } from 'react-redux';
@@ -79,7 +80,13 @@ const ProfileScreen = ({ navigation }) => {
                 totalTags: user.totalTags,
                 littercoin: user.totalLittercoin
             })
-        );
+        ).catch((error) => {
+            Sentry.captureException(error, {
+                level: 'warning',
+                tags: { section: 'profile_cache' },
+                extra: { nativeError: error?.userInfo ?? error?.cause ?? null }
+            });
+        });
     }, [user]);
 
     const onRefresh = useCallback(async () => {

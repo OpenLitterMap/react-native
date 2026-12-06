@@ -32,6 +32,30 @@ export const parseTagKey = key => {
 };
 
 /**
+ * Choose which tags the "used on your other photos" row should offer.
+ *
+ * rankedKeys are tag keys from the other photos, most used first. A key is
+ * left out if the tag is already on the current photo, or if the quick tags
+ * row above already offers it — otherwise tagging one photo with a quick tag
+ * makes that tag appear in both rows on the next photo.
+ */
+export const pickSuggestionKeys = ({
+    rankedKeys,
+    currentTags,
+    quickTagPresets,
+    limit = 10
+}) => {
+    const excluded = new Set();
+    for (const tag of currentTags || []) {
+        excluded.add(makeTagKey(tag.cloId, tag.typeId));
+    }
+    for (const preset of quickTagPresets || []) {
+        excluded.add(makeTagKey(preset.cloId, preset.typeId));
+    }
+    return rankedKeys.filter(key => !excluded.has(key)).slice(0, limit);
+};
+
+/**
  * Resolve the display entry for a tag from the lookup tables.
  * Type entries take priority when typeId is present.
  */

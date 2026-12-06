@@ -13,10 +13,12 @@ import {useTranslation} from 'react-i18next';
 import {createAccount} from '../../../reducers/auth_reducer';
 import {useDispatch, useSelector} from 'react-redux';
 import {Colors, CustomTextInput, Body} from '../../components';
+import RecaptchaModal from './RecaptchaModal';
+import {SIGNUP_CAPTCHA_ENABLED} from '../../../utils/config';
 
 const SignupSchema = Yup.object().shape({
     email: Yup.string().email('This is not a valid email address').required('Please enter an email address'),
-    password: Yup.string().required('Please enter a password').min(6, 'Password must be at least 6 characters')
+    password: Yup.string().required('Please enter a password').min(8, 'Password must be at least 8 characters')
 });
 
 const PasswordStrength = ({password}) => {
@@ -71,6 +73,11 @@ const PasswordStrength = ({password}) => {
 const SignupForm = () => {
     const dispatch = useDispatch();
     const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+    // Captcha is shown only after the form validates, so the token is fresh
+    // at submit. Each attempt gets a new token (they are single-use).
+    const [captchaVisible, setCaptchaVisible] = useState(false);
+    const [captchaError, setCaptchaError] = useState('');
+    const pendingValuesRef = useRef(null);
 
     const emailRef = useRef(null);
     const passwordRef = useRef(null);
@@ -87,12 +94,17 @@ const SignupForm = () => {
             initialValues={{email: '', password: ''}}
             validationSchema={SignupSchema}
             onSubmit={({email, password}) => {
-                dispatch(
-                    createAccount({
-                        email: email.trim().toLowerCase(),
-                        password
-                    })
-                );
+                pendingValuesRef.current = {
+                    email: email.trim().toLowerCase(),
+                    password
+                };
+                setCaptchaError('');
+                if (!SIGNUP_CAPTCHA_ENABLED) {
+                    // Dev override only (see utils/config.js).
+                    dispatch(createAccount(pendingValuesRef.current));
+                    return;
+                }
+                setCaptchaVisible(true);
             }}>
             {({setFieldValue, handleSubmit, values, errors, touched}) => (
                 <View>
@@ -152,7 +164,27 @@ const SignupForm = () => {
 
                     <PasswordStrength password={values.password} />
 
-                    {serverStatusText !== '' && (
+                    <RecaptchaModal
+                        visible={captchaVisible}
+                        onVerify={captchaToken => {
+                            setCaptchaVisible(false);
+                            const pending = pendingValuesRef.current;
+                            if (pending) {
+                                dispatch(
+                                    createAccount({...pending, captchaToken})
+                                );
+                            }
+                        }}
+                        onCancel={() => setCaptchaVisible(false)}
+                        onError={() => {
+                            setCaptchaVisible(false);
+                            setCaptchaError(
+                                'We could not load the verification. Check your connection and try again.'
+                            );
+                        }}
+                    />
+
+                    {(captchaError || serverStatusText) !== '' && (
                         <View style={styles.serverError}>
                             <Icon
                                 name="alert-circle-outline"
@@ -160,7 +192,7 @@ const SignupForm = () => {
                                 color="#ff8a80"
                             />
                             <Text style={styles.serverErrorText}>
-                                {t(serverStatusText)}
+                                {t(captchaError || serverStatusText)}
                             </Text>
                         </View>
                     )}

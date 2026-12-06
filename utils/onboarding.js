@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Sentry from '@sentry/react-native';
 
 const ONBOARDING_PREFIX = '@olm_onboarding_completed_';
 const ONBOARDING_STEP_PREFIX = '@olm_onboarding_step_';
@@ -11,13 +12,30 @@ const getKey = (userId) => `${ONBOARDING_PREFIX}${userId || 'global'}`;
 const getStepKey = (userId) => `${ONBOARDING_STEP_PREFIX}${userId || 'global'}`;
 
 /**
+ * Storage failures must never block navigation (callers await these with no catch),
+ * so report them to Sentry as warnings and carry on.
+ */
+const reportStorageError = (error, action) => {
+    Sentry.captureException(error, {
+        level: 'warning',
+        tags: { section: 'onboarding_storage', action },
+        extra: { nativeError: error?.userInfo ?? error?.cause ?? null }
+    });
+};
+
+/**
  * Check if onboarding has been completed for a specific user.
  * @param {string|number} userId
  * @returns {Promise<boolean>}
  */
 export const isOnboardingComplete = async (userId) => {
-    const value = await AsyncStorage.getItem(getKey(userId));
-    return value !== null;
+    try {
+        const value = await AsyncStorage.getItem(getKey(userId));
+        return value !== null;
+    } catch (error) {
+        reportStorageError(error, 'isOnboardingComplete');
+        return false;
+    }
 };
 
 /**
@@ -25,7 +43,11 @@ export const isOnboardingComplete = async (userId) => {
  * @param {string|number} userId
  */
 export const setOnboardingComplete = async (userId) => {
-    await AsyncStorage.setItem(getKey(userId), new Date().toISOString());
+    try {
+        await AsyncStorage.setItem(getKey(userId), new Date().toISOString());
+    } catch (error) {
+        reportStorageError(error, 'setOnboardingComplete');
+    }
 };
 
 /**
@@ -51,5 +73,9 @@ export const getOnboardingStep = async (userId) => {
  * @param {string} step
  */
 export const setOnboardingStep = async (userId, step) => {
-    await AsyncStorage.setItem(getStepKey(userId), step);
+    try {
+        await AsyncStorage.setItem(getStepKey(userId), step);
+    } catch (error) {
+        reportStorageError(error, 'setOnboardingStep');
+    }
 };

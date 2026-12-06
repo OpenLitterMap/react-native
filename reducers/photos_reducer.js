@@ -26,10 +26,10 @@ const CUSTOM_TAG_REGEX = /^[\w\s:-]+$/;
  * Otherwise returns imagesArray[imageIndex] (normal tagging flow).
  */
 const getTargetImage = (state, imageIndex) => {
-    if (state.editingPhotos.length > 0) {
+    if ((state.editingPhotos?.length ?? 0) > 0) {
         return state.editingPhotos[imageIndex];
     }
-    return state.imagesArray[imageIndex];
+    return state.imagesArray?.[imageIndex];
 };
 
 const initialState = {
@@ -511,15 +511,39 @@ const photosSlice = createSlice({
             // Track removed ID to prevent re-fetch duplicates
             if (!state.taggedThisSession) state.taggedThisSession = [];
             if (photoId != null) state.taggedThisSession.push(photoId);
+            // Removing a photo before the selected one shifts everything after
+            // it down by one. Follow that shift so the SAME photo stays selected
+            // (a save can finish after the user has swiped on to the next photo).
+            if (removedIndex !== -1 && removedIndex < state.swiperIndex) {
+                state.swiperIndex -= 1;
+            }
             // Keep swiperIndex in bounds after removal
             if (removedIndex !== -1 && state.swiperIndex >= state.editingPhotos.length) {
                 state.swiperIndex = Math.max(0, state.editingPhotos.length - 1);
             }
         },
 
+        /**
+         * Open a server photo for editing as a FRESH session: drops whatever a
+         * previous session left in the queue and selects the tapped photo.
+         * Entry points that open one specific photo should use this rather than
+         * loadPhotoForEditing, which appends to the existing queue.
+         * payload = { photo } or { photos }
+         */
+        startEditingSession(state, action) {
+            state.editingPhotos = [];
+            state.taggedThisSession = [];
+            state.swiperIndex = 0;
+            state.editingSessionId = (state.editingSessionId ?? 0) + 1;
+            photosSlice.caseReducers.loadPhotoForEditing(state, action);
+        },
+
         clearEditingPhoto(state) {
             state.editingPhotos = [];
             state.taggedThisSession = [];
+            // New session: lets in-flight queue fetches from the old one be
+            // recognised and ignored (see selectEditingSessionId).
+            state.editingSessionId = (state.editingSessionId ?? 0) + 1;
         },
 
         /**
@@ -708,6 +732,7 @@ export const {
     deleteSelectedImages,
     deselectAllImages,
     loadPhotoForEditing,
+    startEditingSession,
     removeEditingPhoto,
     removeTaggedPhoto,
     removeBrandFromTag,
@@ -724,6 +749,13 @@ export const {
 
 // Memoized selectors
 const selectImagesArray = state => state.photos.imagesArray;
+/**
+ * Identifies the current editing session. It changes whenever the editing
+ * queue is cleared or restarted, so async work can tell that the session it
+ * was started for is over. Not persisted — absent after rehydrate, hence ?? 0.
+ */
+export const selectEditingSessionId = state => state.photos.editingSessionId ?? 0;
+
 export const selectSelectedCount = createSelector(
     [selectImagesArray],
     images => images.filter(img => img.selected).length

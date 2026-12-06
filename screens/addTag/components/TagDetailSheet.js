@@ -1,6 +1,5 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-    InteractionManager,
     Keyboard,
     KeyboardAvoidingView,
     Modal,
@@ -142,11 +141,11 @@ const TagDetailSheet = ({
     };
 
     const scrollToSection = useCallback(y => {
-        InteractionManager.runAfterInteractions(() => {
-            scrollRef.current?.scrollTo({
-                y: Math.max(0, y - 8),
-                animated: true
-            });
+        // Callers re-run this at 150ms and 350ms to follow the keyboard, so
+        // scroll straight away rather than waiting for idle time.
+        scrollRef.current?.scrollTo({
+            y: Math.max(0, y - 8),
+            animated: true
         });
     }, []);
 

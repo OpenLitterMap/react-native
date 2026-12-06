@@ -1,9 +1,16 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {InteractionManager, ScrollView, StyleSheet, View} from 'react-native';
+import {ScrollView, StyleSheet, View} from 'react-native';
 import {Pressable} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
+import {useSelector} from 'react-redux';
 import {Caption, Colors} from '../../components';
-import {makeTagKey, parseTagKey, resolveTagEntry} from './tagUtils';
+import {
+    makeTagKey,
+    parseTagKey,
+    pickSuggestionKeys,
+    resolveTagEntry
+} from './tagUtils';
+import {runWhenIdle} from '../../../utils/deferWork';
 
 const TagSuggestions = ({
     images,
@@ -14,10 +21,12 @@ const TagSuggestions = ({
     onAddTag
 }) => {
     const [rankedKeys, setRankedKeys] = useState([]);
+    // Same source as the QuickTags row above, so the two rows never overlap.
+    const quickTagPresets = useSelector(state => state.quickTags.presets);
 
     useEffect(() => {
         let cancelled = false;
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = runWhenIdle(() => {
             const frequency = {};
 
             for (let i = 0; i < images.length; i++) {
@@ -48,13 +57,7 @@ const TagSuggestions = ({
     }, [images, currentIndex]);
 
     const suggestions = useMemo(() => {
-        const currentKeys = new Set(
-            (currentTags || []).map(t => makeTagKey(t.cloId, t.typeId))
-        );
-
-        return rankedKeys
-            .filter(key => !currentKeys.has(key))
-            .slice(0, 10)
+        return pickSuggestionKeys({rankedKeys, currentTags, quickTagPresets})
             .map(key => {
                 const [cloId, typeId] = parseTagKey(key);
                 const entry = resolveTagEntry(
@@ -66,7 +69,7 @@ const TagSuggestions = ({
                 return {cloId, typeId, entry};
             })
             .filter(s => s.entry);
-    }, [currentTags, entriesByCloId, rankedKeys, typeEntriesByKey]);
+    }, [currentTags, entriesByCloId, quickTagPresets, rankedKeys, typeEntriesByKey]);
 
     const handleAdd = useCallback(
         (cloId, typeId) => {

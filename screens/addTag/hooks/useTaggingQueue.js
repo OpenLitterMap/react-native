@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef} from 'react';
-import {Alert, InteractionManager} from 'react-native';
+import {Alert} from 'react-native';
+import {createGuardedGoBack} from '../../../utils/guardedGoBack';
 import {useDispatch, useSelector} from 'react-redux';
 import {useTranslation} from 'react-i18next';
 import {
@@ -8,7 +9,7 @@ import {
     commitDraftToPhoto,
     removeEditingPhoto
 } from '../../../reducers/photos_reducer';
-import {editTagsOnPhoto, fetchAndLoadUntagged} from '../../../reducers/server_photos_reducer';
+import {fetchAndLoadUntagged, saveTagsInBackground} from '../../../reducers/server_photos_reducer';
 import {deleteUploadPhoto} from '../../../reducers/uploads_reducer';
 import {fetchAllTags} from '../../../reducers/tags_reducer';
 import {isTagged} from '../../../utils/isTagged';
@@ -129,19 +130,30 @@ export default function useTaggingQueue(navigation) {
         [photos, isEditMode]
     );
 
-    const hasNavigatedBackRef = useRef(false);
+    // The single exit for this screen: deferred one frame and one-shot, so the
+    // Back button, Done button and the empty-photos effect below pop it once
+    // between them (see utils/guardedGoBack.js).
+    const safeGoBack = useMemo(
+        () => createGuardedGoBack(navigation),
+        [navigation]
+    );
 
-    // Defer goBack to next frame so Fabric reconciliation settles before unmount.
-    // Without this, Redux dispatch + immediate goBack crashes Fabric's view recycler.
-    // Guard with hasNavigatedBackRef so multiple callers (done button + empty-photos
-    // effect) don't fire goBack twice — the second would hit "GO_BACK not handled".
-    const safeGoBack = useCallback(() => {
-        if (hasNavigatedBackRef.current) return;
-        hasNavigatedBackRef.current = true;
-        InteractionManager.runAfterInteractions(() => {
-            navigation.goBack();
-        });
-    }, [navigation]);
+    // True while this tagger is mounted and focused. A delete can resolve
+    // after the user has left (system Back, back gesture) and even after
+    // they have opened a different photo; its completion handler must
+    // then leave the queue, navigation and alerts alone — the editing queue in
+    // Redux is shared, so clearing it would wipe the photo now on screen.
+    const isMountedRef = useRef(true);
+    useEffect(() => {
+        isMountedRef.current = true;
+        return () => {
+            isMountedRef.current = false;
+        };
+    }, []);
+    const isStillActive = useCallback(
+        () => isMountedRef.current && navigation.isFocused(),
+        [navigation]
+    );
 
     // If no images, redirect back (one-shot, guarded inside safeGoBack).
     // Declared after safeGoBack so the dependency array doesn't read it in the
@@ -200,7 +212,7 @@ export default function useTaggingQueue(navigation) {
      * Builds payload from the draft, not from the stale activePhoto.
      * getDraft returns { currentTags, currentCustomTags }.
      */
-    const saveCurrent = useCallback(async (getDraft, setIsSavingFn) => {
+    const saveCurrent = useCallback(getDraft => {
         if (!activePhoto?.photoId) {
             if (__DEV__) console.warn('[Queue] saveCurrent skipped — no photoId');
             return;
@@ -214,21 +226,10 @@ export default function useTaggingQueue(navigation) {
             return;
         }
 
-        setIsSavingFn(true);
-        try {
-            const result = await dispatch(editTagsOnPhoto({
-                photoId: activePhoto.photoId,
-                tags: payload
-            }));
-
-            if (result.meta?.requestStatus === 'rejected') {
-                Alert.alert(t('Error!'), t('Failed to update tags. Please try again.'));
-            } else {
-                advanceOrClose();
-            }
-        } finally {
-            setIsSavingFn(false);
-        }
+        // Fire and move on: the request runs in the background and reports its
+        // own failure (with Retry), so the user is never held on this photo.
+        dispatch(saveTagsInBackground({photoId: activePhoto.photoId, tags: payload, t}));
+        advanceOrClose();
     }, [dispatch, activePhoto?.photoId, advanceOrClose, t]);
 
     // Delete photo (edit mode)
@@ -247,6 +248,9 @@ export default function useTaggingQueue(navigation) {
                         const result = await dispatch(
                             deleteUploadPhoto({photoId: activePhoto.photoId})
                         );
+                        if (!isStillActive()) {
+                            return;
+                        }
                         if (result.meta?.requestStatus === 'fulfilled') {
                             advanceOrClose();
                         } else {
@@ -256,7 +260,7 @@ export default function useTaggingQueue(navigation) {
                 }
             ]
         );
-    }, [dispatch, activePhoto, advanceOrClose, t]);
+    }, [dispatch, activePhoto, advanceOrClose, isStillActive, t]);
 
     /**
      * "Done" / "Next" button logic.
@@ -265,9 +269,9 @@ export default function useTaggingQueue(navigation) {
      * Edit mode: save draft to server, then advance.
      * Gallery mode: commit draft to Redux photo, then advance/close.
      */
-    const handleDone = useCallback((getDraft, setIsSavingFn) => {
+    const handleDone = useCallback(getDraft => {
         if (isEditMode) {
-            saveCurrent(getDraft, setIsSavingFn);
+            saveCurrent(getDraft);
             return;
         }
 
@@ -319,6 +323,7 @@ export default function useTaggingQueue(navigation) {
         saveCurrent,
         deleteCurrent,
         handleDone,
-        advanceOrClose
+        advanceOrClose,
+        safeGoBack
     };
 }
