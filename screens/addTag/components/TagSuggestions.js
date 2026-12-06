@@ -1,9 +1,10 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {InteractionManager, ScrollView, StyleSheet, View} from 'react-native';
+import {ScrollView, StyleSheet, View} from 'react-native';
 import {Pressable} from 'react-native';
 import Icon from 'react-native-vector-icons/Ionicons';
 import {Caption, Colors} from '../../components';
 import {makeTagKey, parseTagKey, resolveTagEntry} from './tagUtils';
+import {runWhenIdle} from '../../../utils/deferWork';
 
 const TagSuggestions = ({
     images,
@@ -17,7 +18,7 @@ const TagSuggestions = ({
 
     useEffect(() => {
         let cancelled = false;
-        const task = InteractionManager.runAfterInteractions(() => {
+        const task = runWhenIdle(() => {
             const frequency = {};
 
             for (let i = 0; i < images.length; i++) {

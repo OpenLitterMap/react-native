@@ -264,7 +264,7 @@ const styles = StyleSheet.create({
         borderColor: 'rgba(255,255,255,0.4)'
     },
     cameraOverlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         justifyContent: 'space-between'
     },
     cameraHint: {
@@ -323,10 +323,10 @@ const styles = StyleSheet.create({
         width: 48
     },
     previewImage: {
-        ...StyleSheet.absoluteFillObject
+        ...StyleSheet.absoluteFill
     },
     previewOverlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         justifyContent: 'flex-end'
     },
     gpsInfo: {

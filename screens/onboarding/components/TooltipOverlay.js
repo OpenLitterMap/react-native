@@ -60,7 +60,7 @@ const TooltipOverlay = ({message, hint, position = 'bottom', onDismiss, visible}
 
 const styles = StyleSheet.create({
     container: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         zIndex: 1000
     },
     tooltip: {

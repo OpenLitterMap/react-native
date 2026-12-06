@@ -3,10 +3,13 @@ import {
     ActivityIndicator,
     Modal,
     Pressable,
+    ScrollView,
     StyleSheet,
     Text,
+    useWindowDimensions,
     View
 } from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {WebView} from 'react-native-webview';
 import {useTranslation} from 'react-i18next';
 import {Colors} from '../../components';
@@ -15,10 +18,18 @@ import {
     buildRecaptchaHtml,
     parseRecaptchaMessage
 } from '../../../utils/recaptchaHtml';
+import {captchaWebviewHeight} from '../../../utils/signupCaptcha';
 
 // If Google's script hasn't rendered the widget by then, treat it as a failure
-// (offline, blocked) so the user isn't left staring at a spinner.
+// (offline, blocked) so the user isn't left staring at a spinner. This covers
+// the initial load only — once the widget is up, the user gets as long as they
+// need to solve a challenge, and Retry covers a widget that stalls later.
 const LOAD_TIMEOUT_MS = 15000;
+
+// Vertical space that isn't the WebView, title or buttons: gap above and below
+// the card (2 × 12), card padding (20 + 8) and the WebView's top margin (8).
+const BACKDROP_GAP = 12;
+const CARD_CHROME = 2 * BACKDROP_GAP + 20 + 8 + 8;
 
 /**
  * Full-screen reCAPTCHA v2 checkbox, shown when the user taps Create Account.
@@ -30,6 +41,18 @@ const LOAD_TIMEOUT_MS = 15000;
 const RecaptchaModal = ({visible, onVerify, onCancel, onError}) => {
     const {t, i18n} = useTranslation();
     const [loaded, setLoaded] = useState(false);
+    // Bumped by Retry: remounts the WebView and re-arms the load timeout.
+    const [attempt, setAttempt] = useState(0);
+    // Measured, so translated text and larger font sizes are accounted for.
+    const [titleHeight, setTitleHeight] = useState(0);
+    const [footerHeight, setFooterHeight] = useState(0);
+    const {height: windowHeight} = useWindowDimensions();
+    const insets = useSafeAreaInsets();
+    const webviewHeight = captchaWebviewHeight({
+        windowHeight,
+        reservedHeight:
+            insets.top + insets.bottom + CARD_CHROME + titleHeight + footerHeight
+    });
     const doneRef = useRef(false);
     const loadedRef = useRef(false);
 
@@ -57,7 +80,7 @@ const RecaptchaModal = ({visible, onVerify, onCancel, onError}) => {
         }, LOAD_TIMEOUT_MS);
         return () => clearTimeout(timer);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [visible]);
+    }, [visible, attempt]);
 
     const finish = fn => {
         if (doneRef.current) {
@@ -89,15 +112,33 @@ const RecaptchaModal = ({visible, onVerify, onCancel, onError}) => {
             transparent
             animationType="fade"
             onRequestClose={onCancel}>
-            <View style={styles.backdrop}>
+            {/* Scrolls only when the window is too short for the card, so
+                Retry and Cancel stay reachable at any size. */}
+            <ScrollView
+                style={styles.backdrop}
+                bounces={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={[
+                    styles.backdropContent,
+                    {
+                        paddingTop: insets.top + BACKDROP_GAP,
+                        paddingBottom: insets.bottom + BACKDROP_GAP
+                    }
+                ]}>
                 <View style={styles.card}>
-                    <Text style={styles.title}>
+                    <Text
+                        style={styles.title}
+                        onLayout={e =>
+                            setTitleHeight(e.nativeEvent.layout.height)
+                        }>
                         {t('Please confirm you are not a robot')}
                     </Text>
 
-                    <View style={styles.webviewWrap}>
+                    <View style={[styles.webviewWrap, {height: webviewHeight}]}>
                         {visible && (
                             <WebView
+                                key={attempt}
+                                nestedScrollEnabled
                                 originWhitelist={['*']}
                                 source={{html, baseUrl: RECAPTCHA_BASE_URL}}
                                 onMessage={handleMessage}
@@ -106,7 +147,6 @@ const RecaptchaModal = ({visible, onVerify, onCancel, onError}) => {
                                 domStorageEnabled
                                 style={styles.webview}
                                 containerStyle={styles.webview}
-                                scrollEnabled={false}
                             />
                         )}
                         {!loaded && (
@@ -116,16 +156,30 @@ const RecaptchaModal = ({visible, onVerify, onCancel, onError}) => {
                         )}
                     </View>
 
-                    <Pressable
-                        onPress={() => finish(onCancel)}
-                        style={({pressed}) => [
-                            styles.cancel,
-                            pressed && styles.cancelPressed
-                        ]}>
-                        <Text style={styles.cancelText}>{t('Cancel')}</Text>
-                    </Pressable>
+                    <View
+                        style={styles.footer}
+                        onLayout={e =>
+                            setFooterHeight(e.nativeEvent.layout.height)
+                        }>
+                        <Pressable
+                            onPress={() => setAttempt(n => n + 1)}
+                            style={({pressed}) => [
+                                styles.footerButton,
+                                pressed && styles.footerButtonPressed
+                            ]}>
+                            <Text style={styles.footerText}>{t('Retry')}</Text>
+                        </Pressable>
+                        <Pressable
+                            onPress={() => finish(onCancel)}
+                            style={({pressed}) => [
+                                styles.footerButton,
+                                pressed && styles.footerButtonPressed
+                            ]}>
+                            <Text style={styles.footerText}>{t('Cancel')}</Text>
+                        </Pressable>
+                    </View>
                 </View>
-            </View>
+            </ScrollView>
         </Modal>
     );
 };
@@ -133,7 +187,10 @@ const RecaptchaModal = ({visible, onVerify, onCancel, onError}) => {
 const styles = StyleSheet.create({
     backdrop: {
         flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.6)',
+        backgroundColor: 'rgba(0,0,0,0.6)'
+    },
+    backdropContent: {
+        flexGrow: 1,
         justifyContent: 'center',
         paddingHorizontal: 12
     },
@@ -151,9 +208,9 @@ const styles = StyleSheet.create({
         color: '#222',
         paddingHorizontal: 16
     },
-    // Tall enough for Google's image challenge, which opens over the checkbox.
+    // Height is set inline: tall enough for Google's image challenge when the
+    // window allows, otherwise shrunk to fit (the WebView then scrolls).
     webviewWrap: {
-        height: 560,
         marginTop: 8
     },
     webview: {
@@ -161,18 +218,22 @@ const styles = StyleSheet.create({
         backgroundColor: 'transparent'
     },
     loader: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         alignItems: 'center',
         justifyContent: 'center'
     },
-    cancel: {
+    footer: {
+        flexDirection: 'row'
+    },
+    footerButton: {
+        flex: 1,
         alignItems: 'center',
         paddingVertical: 12
     },
-    cancelPressed: {
+    footerButtonPressed: {
         opacity: 0.6
     },
-    cancelText: {
+    footerText: {
         fontSize: 15,
         fontFamily: 'Poppins-Medium',
         color: '#555'

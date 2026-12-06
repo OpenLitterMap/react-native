@@ -1,7 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
     ActivityIndicator,
-    InteractionManager,
     Keyboard,
     KeyboardAvoidingView,
     Platform,
@@ -42,6 +41,7 @@ import useQuickTagsInit from './hooks/useQuickTagsInit';
 // Utils
 import {makeTagKey, parseTagKey, resolveTagEntry, MAX_QUANTITY_TRUSTED, MAX_QUANTITY_DEFAULT} from './components/tagUtils';
 import {clearEditingPhoto} from '../../reducers/photos_reducer';
+import {runWhenIdle} from '../../utils/deferWork';
 import {addQuickTag, removeQuickTagByCloId} from '../../reducers/quick_tags_reducer';
 
 const EMPTY_TYPES = [];
@@ -55,7 +55,7 @@ const AddTagScreen = ({navigation}) => {
     const queue = useTaggingQueue(navigation);
     const {
         photos, activePhoto, activeIndex, isEditMode, untaggedCount, allTagged,
-        goToIndex, commitDraft, deleteCurrent, handleDone: queueHandleDone
+        goToIndex, commitDraft, deleteCurrent, handleDone: queueHandleDone, safeGoBack
     } = queue;
 
     // --- Quick tags initialization ---
@@ -114,7 +114,7 @@ const AddTagScreen = ({navigation}) => {
         useCallback(() => {
             StatusBar.setBarStyle('light-content');
             setShowDeferredPanels(false);
-            const task = InteractionManager.runAfterInteractions(() => {
+            const task = runWhenIdle(() => {
                 setShowDeferredPanels(true);
             });
 
@@ -468,9 +468,10 @@ const AddTagScreen = ({navigation}) => {
                             // Persist tags to Redux before leaving so they survive navigation
                             if (!isEditMode) commitDraft(getDraft);
                             if (isEditMode) dispatch(clearEditingPhoto());
-                            InteractionManager.runAfterInteractions(() => {
-                                if (navigation.canGoBack()) navigation.goBack();
-                            });
+                            // Shared guarded exit: clearing the editing photos
+                            // can also trip the queue's empty-photos effect,
+                            // and the two must pop this screen only once.
+                            safeGoBack();
                         }}
                         style={styles.backButton}
                         hitSlop={12}>

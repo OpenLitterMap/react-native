@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
         borderColor: Colors.error
     },
     selectedOverlay: {
-        ...StyleSheet.absoluteFillObject,
+        ...StyleSheet.absoluteFill,
         backgroundColor: 'rgba(231,76,60,0.2)',
         borderRadius: 10
     },

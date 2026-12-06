@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef} from 'react';
-import {Alert, InteractionManager} from 'react-native';
+import {Alert} from 'react-native';
+import {createGuardedGoBack} from '../../../utils/guardedGoBack';
 import {useDispatch, useSelector} from 'react-redux';
 import {useTranslation} from 'react-i18next';
 import {
@@ -129,19 +130,13 @@ export default function useTaggingQueue(navigation) {
         [photos, isEditMode]
     );
 
-    const hasNavigatedBackRef = useRef(false);
-
-    // Defer goBack to next frame so Fabric reconciliation settles before unmount.
-    // Without this, Redux dispatch + immediate goBack crashes Fabric's view recycler.
-    // Guard with hasNavigatedBackRef so multiple callers (done button + empty-photos
-    // effect) don't fire goBack twice — the second would hit "GO_BACK not handled".
-    const safeGoBack = useCallback(() => {
-        if (hasNavigatedBackRef.current) return;
-        hasNavigatedBackRef.current = true;
-        InteractionManager.runAfterInteractions(() => {
-            navigation.goBack();
-        });
-    }, [navigation]);
+    // The single exit for this screen: deferred one frame and one-shot, so the
+    // Back button, Done button and the empty-photos effect below pop it once
+    // between them (see utils/guardedGoBack.js).
+    const safeGoBack = useMemo(
+        () => createGuardedGoBack(navigation),
+        [navigation]
+    );
 
     // If no images, redirect back (one-shot, guarded inside safeGoBack).
     // Declared after safeGoBack so the dependency array doesn't read it in the
@@ -319,6 +314,7 @@ export default function useTaggingQueue(navigation) {
         saveCurrent,
         deleteCurrent,
         handleDone,
-        advanceOrClose
+        advanceOrClose,
+        safeGoBack
     };
 }

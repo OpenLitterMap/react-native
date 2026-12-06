@@ -14,6 +14,7 @@ import {createAccount} from '../../../reducers/auth_reducer';
 import {useDispatch, useSelector} from 'react-redux';
 import {Colors, CustomTextInput, Body} from '../../components';
 import RecaptchaModal from './RecaptchaModal';
+import {SIGNUP_CAPTCHA_ENABLED} from '../../../utils/config';
 
 const SignupSchema = Yup.object().shape({
     email: Yup.string().email('This is not a valid email address').required('Please enter an email address'),
@@ -98,6 +99,11 @@ const SignupForm = () => {
                     password
                 };
                 setCaptchaError('');
+                if (!SIGNUP_CAPTCHA_ENABLED) {
+                    // Dev override only (see utils/config.js).
+                    dispatch(createAccount(pendingValuesRef.current));
+                    return;
+                }
                 setCaptchaVisible(true);
             }}>
             {({setFieldValue, handleSubmit, values, errors, touched}) => (

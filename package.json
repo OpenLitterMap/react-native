@@ -1,6 +1,6 @@
 {
   "name": "openlittermap",
-  "version": "7.11.3",
+  "version": "7.12.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
